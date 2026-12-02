@@ -1,0 +1,4 @@
+data/dns.jsonl
+data/http.jsonl
+data/*.log
+__pycache__/
