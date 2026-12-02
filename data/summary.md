@@ -29,4 +29,4 @@ Checked 2026-12-02T09:02:07Z to 2026-12-02T09:10:28Z.
 | logo_not_https | 1 | 1 |
 | logo_ok | 152 | 151 |
 | ready_self_asserted | 34 | 34 |
-| ready_with_cert | 114 | 113 |
+| ready_with_cert | 113 | 112 |

@@ -13,17 +13,17 @@ python3 scripts/3_summarize.py data/dns.jsonl data/http.jsonl data/summary
 
 ## Result (2 December 2026)
 
-| Check | All 1,000 domains | 645 domains that send mail |
+| Check | All 1,000 domains | 645 domains whose apex SPF authorises a sender |
 | - | - | - |
 | Publish a DMARC record | 733 | 603 |
 | DMARC at `p=quarantine` or `p=reject` | 618 | 502 |
-| DMARC that meets the BIMI rules | 577 | 466 |
+| DMARC passes our check (below) | 577 | 466 |
 | Publish a BIMI record at `default._bimi` | 165 | 164 |
 | BIMI record with a logo URL | 162 | 161 |
 | ...with a certificate URL (`a=`) | 120 | 119 |
 | ...self-asserted | 42 | 42 |
-| ...declination record | 3 | 3 |
-| Logo, certificate and DMARC all pass | 114 | 113 |
+| ...empty `default` record (`l=` and `a=` empty; one has `lps=`) | 3 | 3 |
+| Logo, certificate and DMARC all pass (one record only) | 113 | 112 |
 | Self-asserted logo and DMARC pass | 34 | 34 |
 
 All counters are in [`data/summary.json`](data/summary.json).
@@ -31,17 +31,18 @@ All counters are in [`data/summary.json`](data/summary.json).
 ## What each script does
 
 1. `1_dns.py` looks up, for each domain: TXT at `default._bimi.<domain>`, TXT at `_dmarc.<domain>`, the SPF record at the apex, and MX. It uses 1.1.1.1 and 8.8.8.8, 4 workers and at most 8 queries a second in total.
-2. `2_http.py` sends a HEAD request to every `l=` (logo) and `a=` (certificate) URL, one request a second. If a server refuses HEAD (405 or 501), it sends one GET and closes it after the headers. It does not download or parse the files.
+2. `2_http.py` sends a HEAD request to every HTTPS `l=` (logo) and `a=` (certificate) URL, one URL a second. Plain HTTP URLs are recorded and not requested. If a server refuses HEAD (405 or 501), it sends one GET and closes it after the headers (this did not happen in the 2 December run). It does not download or parse the files.
 3. `2b_retry.py` retries every URL that failed in stage 2 with one GET (headers only, 20 second timeout), one request every 2 seconds, because a 403, 406 or timeout on HEAD can be our request being refused rather than a broken file.
 4. `3_summarize.py` writes aggregate counts only, to `data/summary.json` and `data/summary.md`.
 
 ## Rules the summary uses
 
-- **DMARC at enforcement for BIMI**: `p=quarantine` or `p=reject`, `pct` absent or `100`, and no `sp=none`. These are the conditions in the BIMI draft (draft-brand-indicators-for-message-identification-15, section 7.1) and in Google's "Set up BIMI" page. `t=y` (RFC 9989 test mode) is counted separately because the draft does not mention it.
-- **Logo loads**: the `l=` URL is HTTPS and answers 200 with an SVG content type to our request.
-- **Certificate URL loads**: the `a=` URL answers 200.
-- **Declined**: a record with both `l=` and `a=` empty, which the draft defines as a refusal to take part in BIMI.
-- **Sends mail**: the apex SPF record authorises at least one sender (`include:`, `ip4:`, `a`, `mx`, `redirect=` and so on), not only `-all`.
+- **DMARC check**: `p=quarantine` or `p=reject`, `pct` absent or `100`, and no `sp=none`. This is conservative: the `pct=100` rule is Google's ("Set up BIMI" page) and applies to both policies there, while the BIMI draft (draft-brand-indicators-for-message-identification-15, section 7.1) asks for `pct=100` only with `p=quarantine`. The `sp=none` rule is from the draft. `t=y` (RFC 9989 test mode) is counted separately because the draft does not mention it. Under the draft's rule alone the counts are 578 and 467.
+- **Logo loads**: the `l=` URL is HTTPS and answers 200 with a content type that contains `svg`, to our request. Redirect targets are not checked for HTTPS.
+- **Certificate URL loads**: the `a=` URL answers 200. The file is not downloaded or validated.
+- **More than one BIMI record** at `default._bimi` is a failure (the draft, section 7.2, stops BIMI processing).
+- **Empty record**: both `l=` and `a=` empty, which the draft defines as a refusal to take part in BIMI for that selector. Local-part selectors (`lps=`) are not followed.
+- **SPF authorises a sender**: the apex SPF record has at least one passing mechanism (`include:`, `ip4:`, `a`, `mx` and so on, with no `-` or `~` qualifier) or a `redirect=`. This is a heuristic, not proof that a domain sends mail: it misses domains that send only from subdomains.
 
 ## Limits
 

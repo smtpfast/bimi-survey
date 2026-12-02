@@ -32,8 +32,10 @@ def parse_dmarc(answers):
 
 
 def dmarc_enforced_for_bimi(d):
-    """The DMARC conditions in the BIMI draft (-15, section 7.1) and Gmail's help page:
-    p=quarantine or reject, pct=100 (or absent), and no sp=none."""
+    """A conservative DMARC check for BIMI: p=quarantine or reject, pct=100 (or absent)
+    and no sp=none. The pct rule is Google's ("Set up BIMI": pct must be 100); the BIMI
+    draft (-15, section 7.1) asks for pct=100 only with p=quarantine. The sp=none rule
+    is from the draft."""
     if not d or d.get("_multiple"):
         return False
     if d.get("p") not in ("quarantine", "reject"):

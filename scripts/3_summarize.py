@@ -13,12 +13,20 @@ from collections import Counter
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from bimi import dmarc_enforced_for_bimi, parse_bimi, parse_dmarc  # noqa: E402
 
-SPF_SENDS = re.compile(r"\b(include:|ip4:|ip6:|a\b|a:|mx\b|mx:|redirect=|exists:)", re.I)
+POSITIVE = re.compile(r"^\+?(include:|ip4:|ip6:|a$|a:|a/|mx$|mx:|mx/|exists:|ptr|all$)", re.I)
 
 
 def sends_mail(row):
-    """A domain that authorises at least one sender in SPF (not only "-all")."""
-    return any(SPF_SENDS.search(s) for s in row["apex_txt"]["answers"])
+    """Heuristic: an apex SPF record with at least one passing mechanism or a redirect.
+
+    This is not proof that the domain sends mail, and it misses domains that send
+    only from subdomains or rely on DKIM alone.
+    """
+    for record in row["apex_txt"]["answers"]:
+        for term in record.split()[1:]:
+            if term.lower().startswith("redirect=") or POSITIVE.match(term):
+                return True
+    return False
 
 
 def ok_url(h, kind):
@@ -55,15 +63,17 @@ def summarize(rows, http, subset_name):
         if not b:
             continue
         c["bimi_record"] += 1
-        if b["_count"] > 1:
-            c["bimi_multiple_records"] += 1
         l, a = b.get("l", ""), b.get("a", "")
+        if b["_count"] > 1:
+            # the draft (section 7.2) stops BIMI processing when more than one record remains
+            c["bimi_multiple_records"] += 1
         if not l and not a:
             c["bimi_declined"] += 1
-            if "lps" in b:
+            if "lps" in b:  # local-part selectors can still point some senders at other records
                 c["bimi_declined_with_lps"] += 1
             continue
-        c["bimi_with_logo"] += 1
+        if l:
+            c["bimi_with_logo"] += 1
         h = dict(http.get(row["domain"], {}))
         for kind in ("l", "a"):  # a URL that loaded on the stage 2b retry counts as loading
             retry = h.get(kind + "_retry")
@@ -93,7 +103,7 @@ def summarize(rows, http, subset_name):
             c["bimi_self_asserted"] += 1
         if not enforced:
             c["bimi_logo_but_dmarc_not_enforced"] += 1
-        if enforced and logo_ok:
+        if enforced and logo_ok and b["_count"] == 1:
             if a and ok_url(h.get("a"), "a"):
                 c["ready_with_cert"] += 1
             elif not a:
